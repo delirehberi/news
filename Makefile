@@ -2,13 +2,13 @@
 RECLUSTER_ENDPOINT ?= https://news.emre.xyz/api/admin/recluster
 RECLUSTER_TIMEOUT_SECONDS ?= 900
 
-.PHONY: recluster recluster-dry test typecheck types setup init push-secrets worker-init db-init db-migrate db-migrate-local db-migrate-list db-migrate-create vectorize-init dev-worker dev-frontend frontend-build deploy-worker deploy video-init video-test video-typecheck video-draft video-capture video-approve video-produce video-auth
+.PHONY: recluster recluster-dry test typecheck types setup init push-secrets worker-init db-init db-migrate db-migrate-local db-migrate-list db-migrate-create vectorize-init dev-worker dev-frontend frontend-build deploy-worker deploy video-init video-test video-typecheck video-draft video-capture video-approve video-produce video-upload video-auth
 
 NVM_CMD=. ~/.nvm/nvm.sh && nvm use &&
 
 .PHONY: prepare approve cron-install weekly-check
 
-WEEKLY_GOALS := prepare approve video-draft video-capture video-approve video-produce shorts-draft shorts-produce
+WEEKLY_GOALS := prepare approve video-draft video-capture video-approve video-produce video-upload shorts-draft shorts-produce
 VALID_ISO_WEEKS := W01 W02 W03 W04 W05 W06 W07 W08 W09 \
   W10 W11 W12 W13 W14 W15 W16 W17 W18 W19 \
   W20 W21 W22 W23 W24 W25 W26 W27 W28 W29 \
@@ -189,10 +189,14 @@ video-approve:
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts approve $(WEEK_FLAG)'
 
 video-produce:
-	@echo "Running weekly video production pipeline (voice -> capture -> render -> upload)..."
+	@echo "Running weekly video production (voice -> capture -> render). Does not upload."
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts voice $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts capture $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts render $(WEEK_FLAG)'
+
+video-upload:
+	@echo "Approving the weekly web edition, then uploading the produced video to YouTube..."
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts approve $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts upload $(WEEK_FLAG)'
 
 video-auth:
