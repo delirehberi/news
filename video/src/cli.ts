@@ -205,7 +205,7 @@ export const defaultCommandHandlers: Record<CliCommand, CommandHandler> = {
   review: async (ctx) => {
     // Loaded lazily so Ink and React are only imported when review actually runs.
     const { runSelectionReviewTui } = await import('./tui/SelectionReviewApp.ts');
-    await runReviewCommand(
+    const saved = await runReviewCommand(
       ctx,
       { accept: ctx.accept === true },
       {
@@ -213,6 +213,9 @@ export const defaultCommandHandlers: Record<CliCommand, CommandHandler> = {
         isInteractive: process.stdin.isTTY === true && process.stdout.isTTY === true,
       }
     );
+    if (saved === null) {
+      throw new Error('Review cancelled; draft will not continue.');
+    }
   },
   translate: async (ctx) => {
     await runTranslateCommand(ctx);
