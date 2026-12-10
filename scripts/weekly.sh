@@ -92,5 +92,5 @@ else
   make --no-print-directory -C "$project_root" video-approve WEEK="$week"
   make --no-print-directory -C "$project_root" video-produce WEEK="$week"
   rm -- "$pending_file"
-  notify_review "Weekly news produced: $week" 'Video production and upload completed. Review visibility in YouTube Studio.'
+  notify_review "Weekly news produced: $week" 'Video production completed. Run make video-upload to publish YouTube and the web edition.'
 fi

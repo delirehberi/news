@@ -196,18 +196,18 @@ video-capture:
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts capture $(WEEK_FLAG)'
 
 video-approve:
-	@echo "Approving weekly video script and publishing Turkish web edition..."
+	@echo "Validating weekly video script and locking the edition as approved (page stays private until upload)..."
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts approve $(WEEK_FLAG)'
 
 video-produce:
-	@echo "Running weekly video production (voice -> capture -> render). Does not upload."
+	@echo "Approving script, then running weekly video production (approve -> voice -> capture -> render). Does not upload."
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts approve $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts voice $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts capture $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts render $(WEEK_FLAG)'
 
 video-upload:
-	@echo "Approving the weekly web edition, then uploading the produced video to YouTube..."
-	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts approve $(WEEK_FLAG)'
+	@echo "Uploading the produced weekly video to YouTube and publishing the web edition..."
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts upload $(WEEK_FLAG)'
 
 video-auth:
