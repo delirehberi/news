@@ -3,7 +3,7 @@ import { excludeUsedStories } from '../domain/history.ts';
 import { rankWeekly, type RankedCandidate } from '../domain/rank.ts';
 import { rebuildSelection, type SelectionEntry } from '../domain/selectionEdit.ts';
 import { fileExists, getWeekPaths, readJson, writeJsonAtomic } from '../lib/paths.ts';
-import type { WorkerClient } from '../lib/workerClient.ts';
+import { createWorkerClient, type WorkerClient } from '../lib/workerClient.ts';
 import type { WeeklySelection } from './select.ts';
 
 export interface ReviewTuiInput {
@@ -104,11 +104,14 @@ export async function runReviewCommand(
       'review needs an interactive terminal. Re-run with --accept to keep the automatic selection.'
     );
   }
-  if (!deps.workerClient) {
-    throw new Error('review needs a Worker client to load the candidate pool.');
-  }
+  const workerClient =
+    deps.workerClient ??
+    createWorkerClient({
+      baseUrl: ctx.env.NEWS_API_BASE_URL,
+      ingestionSecret: ctx.env.INGESTION_SECRET,
+    });
 
-  const entries = await buildReviewEntries(selection, deps.workerClient, ctx.week, ctx.signal);
+  const entries = await buildReviewEntries(selection, workerClient, ctx.week, ctx.signal);
   const edited = await deps.runTui({ week: ctx.week, targetCount, entries });
   if (edited === null) {
     stdout(`Review cancelled; ${paths.selectionJson} was not changed.`);

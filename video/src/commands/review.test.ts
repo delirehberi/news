@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CommandContext } from '../cli.ts';
+import { CLI_COMMANDS, parseCliArgs, type CommandContext } from '../cli.ts';
 import { validateEnv } from '../config/env.ts';
 import type { SelectionEntry } from '../domain/selectionEdit.ts';
 import { getWeekPaths, readJson, writeJsonAtomic, writeTextAtomic } from '../lib/paths.ts';
@@ -209,5 +209,20 @@ describe('src/commands/review.ts', () => {
       runReviewCommand(ctx, {}, baseDeps({ workerClient: makeMockWorkerClient([selectedA, selectedB]), runTui }))
     ).rejects.toThrow(`Select exactly ${TARGET_COUNT} item(s)`);
     expect(await fs.readFile(paths.selectionJson, 'utf8')).toBe(before);
+  });
+});
+
+describe('review CLI wiring', () => {
+  it('registers review as a command and parses --accept only for review', () => {
+    expect(CLI_COMMANDS).toContain('review');
+    expect(parseCliArgs(['review', '--week', WEEK, '--accept'], FIXED_NOW)).toMatchObject({
+      command: 'review',
+      week: WEEK,
+      accept: true,
+    });
+    expect(parseCliArgs(['review', '--week', WEEK], FIXED_NOW).accept).toBeUndefined();
+    expect(() => parseCliArgs(['select', '--week', WEEK, '--accept'], FIXED_NOW)).toThrow(
+      '--accept is only valid with the review command.'
+    );
   });
 });
