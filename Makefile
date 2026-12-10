@@ -2,13 +2,13 @@
 RECLUSTER_ENDPOINT ?= https://news.emre.xyz/api/admin/recluster
 RECLUSTER_TIMEOUT_SECONDS ?= 900
 
-.PHONY: recluster recluster-dry test typecheck types setup init push-secrets worker-init db-init db-migrate db-migrate-local db-migrate-list db-migrate-create vectorize-init dev-worker dev-frontend frontend-build deploy-worker deploy video-init video-test video-typecheck video-draft video-capture video-approve video-produce video-upload video-auth
+.PHONY: recluster recluster-dry test typecheck types setup init push-secrets worker-init db-init db-migrate db-migrate-local db-migrate-list db-migrate-create vectorize-init dev-worker dev-frontend frontend-build deploy-worker deploy video-init video-test video-typecheck video-prepare video-draft video-capture video-approve video-produce video-upload video-auth
 
 NVM_CMD=. ~/.nvm/nvm.sh && nvm use &&
 
 .PHONY: prepare approve cron-install weekly-check
 
-WEEKLY_GOALS := prepare approve video-draft video-capture video-approve video-produce video-upload shorts-draft shorts-produce
+WEEKLY_GOALS := prepare approve video-prepare video-draft video-capture video-approve video-produce video-upload shorts-draft shorts-produce
 VALID_ISO_WEEKS := W01 W02 W03 W04 W05 W06 W07 W08 W09 \
   W10 W11 W12 W13 W14 W15 W16 W17 W18 W19 \
   W20 W21 W22 W23 W24 W25 W26 W27 W28 W29 \
@@ -31,6 +31,8 @@ endif
 endif
 
 WEEK_FLAG = $(if $(WEEK_TRIMMED),--week $(WEEK_TRIMMED),)
+# ACCEPT=1 skips the selection TUI and keeps the automatic ranking (--accept on review).
+ACCEPT_FLAG = $(if $(filter 1,$(ACCEPT)),--accept,)
 
 prepare:
 	bash scripts/weekly.sh prepare $(WEEK_TRIMMED)
@@ -173,8 +175,17 @@ video-test:
 	@echo "Running Weekly Video CLI unit tests..."
 	bash -c '$(NVM_CMD) cd video && npx vitest run'
 
+video-prepare:
+	@echo "Running weekly video prepare (select -> review -> translate -> capture -> script)..."
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts select $(WEEK_FLAG)'
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts review $(strip $(WEEK_FLAG) $(ACCEPT_FLAG))'
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts translate $(WEEK_FLAG)'
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts capture $(WEEK_FLAG)'
+	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts script $(WEEK_FLAG)'
+
+# Full-auto shortcut: same draft stages as video-prepare, without the selection TUI.
 video-draft:
-	@echo "Running weekly video draft pipeline (select -> translate -> capture -> script)..."
+	@echo "Running weekly video draft pipeline (select -> translate -> capture -> script; no selection review)..."
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts select $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts translate $(WEEK_FLAG)'
 	bash -c '$(NVM_CMD) cd video && node --experimental-strip-types src/cli.ts capture $(WEEK_FLAG)'
