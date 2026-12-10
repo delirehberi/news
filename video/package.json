@@ -13,6 +13,7 @@
     "@remotion/paths": "^4.0.537",
     "@remotion/renderer": "^4.0.0",
     "@remotion/transitions": "^4.0.537",
+    "ink": "^8.0.0",
     "puppeteer-core": "^25.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
