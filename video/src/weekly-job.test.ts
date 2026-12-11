@@ -55,7 +55,7 @@ if [[ " $* " == *" $WEEKLY_TEST_FAIL_STAGE "* && -n "$WEEKLY_TEST_FAIL_STAGE" ]]
     expect(run('approve').status).toBe(0);
     const calls = (await fs.readFile(callsPath, 'utf8')).trim().split('\n');
     expect(calls).toHaveLength(3);
-    expect(calls[0]).toContain('video-draft WEEK=2026-W44');
+    expect(calls[0]).toContain('video-prepare WEEK=2026-W44');
     expect(calls[1]).toContain('video-approve WEEK=2026-W44');
     expect(calls[2]).toContain('video-produce WEEK=2026-W44');
     await expect(pending()).rejects.toThrow();
@@ -76,7 +76,7 @@ if [[ " $* " == *" $WEEKLY_TEST_FAIL_STAGE "* && -n "$WEEKLY_TEST_FAIL_STAGE" ]]
   });
 
   it('does not mark a failed preparation as ready for review', async () => {
-    expect(run('prepare', '2026-W44', 'video-draft').status).toBe(1);
+    expect(run('prepare', '2026-W44', 'video-prepare').status).toBe(1);
     await expect(pending()).rejects.toThrow();
   });
 
@@ -153,7 +153,7 @@ describe('Makefile weekly video target week validation', () => {
   }
 
   it('retains the previous-week default when WEEK is omitted', () => {
-    for (const target of ['video-draft', 'video-capture', 'video-approve', 'video-produce', 'shorts-draft', 'shorts-produce']) {
+    for (const target of ['video-prepare', 'video-draft', 'video-capture', 'video-approve', 'video-produce', 'video-upload', 'shorts-draft', 'shorts-produce']) {
       const res = runMake(['-n', target]);
       expect(res.status, `${target} failed: ${res.stderr}`).toBe(0);
       expect(res.stdout).toContain('src/cli.ts');
@@ -162,7 +162,7 @@ describe('Makefile weekly video target week validation', () => {
   });
 
   it('passes explicit WEEK=YYYY-Www to CLI and weekly scripts', () => {
-    for (const target of ['video-draft', 'video-capture', 'video-approve', 'video-produce', 'shorts-draft', 'shorts-produce']) {
+    for (const target of ['video-prepare', 'video-draft', 'video-capture', 'video-approve', 'video-produce', 'video-upload', 'shorts-draft', 'shorts-produce']) {
       const res = runMake(['-n', target, 'WEEK=2026-W44']);
       expect(res.status, `${target} failed: ${res.stderr}`).toBe(0);
       expect(res.stdout).toContain('--week 2026-W44');
@@ -177,13 +177,47 @@ describe('Makefile weekly video target week validation', () => {
     expect(appRes.stdout).toContain('bash scripts/weekly.sh approve 2026-W44');
   });
 
+  it('runs video-prepare as select, review, translate, capture, script and wires ACCEPT=1 to --accept', () => {
+    const res = runMake(['-n', 'video-prepare', 'WEEK=2026-W44']);
+    expect(res.status, res.stderr).toBe(0);
+    const stages = [...res.stdout.matchAll(/cli\.ts (\S+)/g)].map((match) => match[1]);
+    expect(stages).toEqual(['select', 'review', 'translate', 'capture', 'script']);
+    expect(res.stdout).toContain('review --week 2026-W44');
+    expect(res.stdout).not.toContain('--accept');
+
+    const acceptRes = runMake(['-n', 'video-prepare', 'WEEK=2026-W44', 'ACCEPT=1']);
+    expect(acceptRes.status, acceptRes.stderr).toBe(0);
+    expect(acceptRes.stdout).toContain('review --week 2026-W44 --accept');
+
+    const draftRes = runMake(['-n', 'video-draft', 'WEEK=2026-W44']);
+    expect(draftRes.status, draftRes.stderr).toBe(0);
+    expect(draftRes.stdout).not.toContain(' review ');
+    expect(draftRes.stdout).not.toContain('cli.ts review');
+  });
+
+  it('runs video-produce as approve, voice, capture, render and video-upload as upload only', () => {
+    const produceRes = runMake(['-n', 'video-produce', 'WEEK=2026-W44']);
+    expect(produceRes.status, produceRes.stderr).toBe(0);
+    const produceStages = [...produceRes.stdout.matchAll(/cli\.ts (\S+)/g)].map((match) => match[1]);
+    expect(produceStages).toEqual(['approve', 'voice', 'capture', 'render']);
+    expect(produceRes.stdout).not.toContain('cli.ts upload');
+
+    const uploadRes = runMake(['-n', 'video-upload', 'WEEK=2026-W44']);
+    expect(uploadRes.status, uploadRes.stderr).toBe(0);
+    const uploadStages = [...uploadRes.stdout.matchAll(/cli\.ts (\S+)/g)].map((match) => match[1]);
+    expect(uploadStages).toEqual(['upload']);
+    expect(uploadRes.stdout).not.toContain('cli.ts approve');
+  });
+
   it('fails fast with a clear WEEK=YYYY-Www instruction when given a positional week argument', () => {
     for (const [target, arg] of [
       ['video-draft', '2026-44'],
       ['video-draft', '2026-W44'],
+      ['video-prepare', '2026-W44'],
       ['video-capture', '2026-W44'],
       ['video-approve', '2026-W44'],
       ['video-produce', '2026-W44'],
+      ['video-upload', '2026-W44'],
       ['shorts-draft', '2026-W44'],
       ['shorts-produce', '2026-W44'],
       ['prepare', '2026-W44'],

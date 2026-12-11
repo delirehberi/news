@@ -827,7 +827,9 @@ describe('Public Turkish Weekly SSR Pages', () => {
         async all() {
           if (query.includes('FROM weekly_editions') || query.includes('weekly_editions')) {
             let editions = Array.from(editionsTable.values());
-            if (query.includes("status IN ('approved', 'published')")) {
+            if (query.includes("status = 'published'") || query.includes("status IN ('published')")) {
+              editions = editions.filter((e) => e.status === 'published');
+            } else if (query.includes("status IN ('approved', 'published')")) {
               editions = editions.filter((e) => e.status === 'approved' || e.status === 'published');
             }
             editions.sort((a, b) => b.week.localeCompare(a.week));
@@ -840,7 +842,11 @@ describe('Public Turkish Weekly SSR Pages', () => {
             const week = params[0];
             const edition = editionsTable.get(week) || null;
             if (!edition) return null;
-            if (query.includes("status IN ('approved', 'published')")) {
+            if (query.includes("status = 'published'") || query.includes("status IN ('published')")) {
+              if (edition.status !== 'published') {
+                return null;
+              }
+            } else if (query.includes("status IN ('approved', 'published')")) {
               if (edition.status !== 'approved' && edition.status !== 'published') {
                 return null;
               }
@@ -870,7 +876,7 @@ describe('Public Turkish Weekly SSR Pages', () => {
     // Seed test editions
     editionsTable.set('2026-W42', {
       week: '2026-W42',
-      status: 'approved',
+      status: 'published',
       title_tr: 'Haftalık Sistem Mimarisi Raporu',
       intro_tr: 'Bu hafta yapay zeka ve dağıtık sistemler gündemdeydi.',
       items_json: JSON.stringify([
@@ -905,6 +911,17 @@ describe('Public Turkish Weekly SSR Pages', () => {
       updated_at: '2026-10-11T10:00:00Z'
     });
 
+    editionsTable.set('2026-W40', {
+      week: '2026-W40',
+      status: 'approved',
+      title_tr: 'Onaylı Ama Yayınlanmamış',
+      intro_tr: 'Üretim için kilitli; web sayfası henüz herkese açık değil.',
+      items_json: '[]',
+      youtube_video_id: null,
+      published_at: null,
+      updated_at: '2026-10-04T10:00:00Z'
+    });
+
     editionsTable.set('2026-W43', {
       week: '2026-W43',
       status: 'draft',
@@ -918,7 +935,7 @@ describe('Public Turkish Weekly SSR Pages', () => {
   });
 
   describe('GET /weekly', () => {
-    it('returns 200 with HTML list of approved and published editions in descending order', async () => {
+    it('returns 200 with HTML list of published editions in descending order', async () => {
       const res = await app.request('https://news.emre.xyz/weekly', {}, env);
       expect(res.status).toBe(200);
       const html = await res.text();
@@ -930,7 +947,9 @@ describe('Public Turkish Weekly SSR Pages', () => {
       expect(html).toContain('2026-W41');
       expect(html).toContain('Veritabanı İndeksleme Teknikleri');
 
-      // Draft editions must NOT be included
+      // Approved-but-not-uploaded and draft editions must NOT be included
+      expect(html).not.toContain('2026-W40');
+      expect(html).not.toContain('Onaylı Ama Yayınlanmamış');
       expect(html).not.toContain('2026-W43');
       expect(html).not.toContain('Taslak Bülten');
 
@@ -942,7 +961,7 @@ describe('Public Turkish Weekly SSR Pages', () => {
       expect(html).toContain('Haftalık');
     });
 
-    it('displays empty state when no approved or published editions exist', async () => {
+    it('displays empty state when no published editions exist', async () => {
       editionsTable.clear();
       const res = await app.request('https://news.emre.xyz/weekly', {}, env);
       expect(res.status).toBe(200);
@@ -952,7 +971,7 @@ describe('Public Turkish Weekly SSR Pages', () => {
   });
 
   describe('GET /weekly/:week', () => {
-    it('returns 200 with full edition details for approved edition', async () => {
+    it('returns 200 with full edition details for published edition', async () => {
       const res = await app.request('https://news.emre.xyz/weekly/2026-W42', {}, env);
       expect(res.status).toBe(200);
       const html = await res.text();
@@ -977,6 +996,14 @@ describe('Public Turkish Weekly SSR Pages', () => {
       expect(html).toContain('Veritabanı İndeksleme Teknikleri');
       expect(html).toContain('B-Tree vs LSM-Tree Karşılaştırması');
       expect(html).not.toContain('youtube-nocookie.com/embed');
+    });
+
+    it('returns 404 for approved edition that is not yet published', async () => {
+      const res = await app.request('https://news.emre.xyz/weekly/2026-W40', {}, env);
+      expect(res.status).toBe(404);
+      const html = await res.text();
+      expect(html).toContain('Bülten Bulunamadı');
+      expect(html).toContain('lang="tr"');
     });
 
     it('returns 404 for draft edition', async () => {

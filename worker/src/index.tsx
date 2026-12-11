@@ -267,7 +267,7 @@ app.get('/weekly', async (c) => {
     .prepare(`
       SELECT week, status, title_tr, intro_tr, items_json, youtube_video_id, published_at, updated_at
       FROM weekly_editions
-      WHERE status IN ('approved', 'published')
+      WHERE status = 'published'
       ORDER BY week DESC
     `)
     .all<WeeklyEditionRow>();
@@ -330,7 +330,7 @@ app.get('/weekly/:week', async (c) => {
     .prepare(`
       SELECT week, status, title_tr, intro_tr, items_json, youtube_video_id, published_at, updated_at
       FROM weekly_editions
-      WHERE week = ? AND status IN ('approved', 'published')
+      WHERE week = ? AND status = 'published'
     `)
     .bind(week)
     .first<WeeklyEditionRow>();
@@ -341,7 +341,7 @@ app.get('/weekly/:week', async (c) => {
         <main class="news-container py-16 text-center">
           <h1 class="text-2xl font-bold text-[var(--color-ink)] mb-4">Bülten Bulunamadı</h1>
           <p class="text-[var(--color-ink-muted)] mb-8">
-            Aradığınız haftalık bülten henüz onaylanıp yayınlanmadı veya mevcut değil.
+            Aradığınız haftalık bülten henüz yayınlanmadı veya mevcut değil.
           </p>
           <a
             href="/weekly"

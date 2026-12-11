@@ -85,8 +85,8 @@ export async function assertEditionApproved(
 /**
  * Parses `out/<week>/script.md`, validates its structure, word budget
  * (`WORDS_MIN = 280`..`WORDS_MAX = 2000`), and story URLs against `out/<week>/translation.json`,
- * updates `out/<week>/script.json`, and PUTs `script` and `status: 'approved'` to the Worker Admin API
- * (publishing `/weekly/<week>`).
+ * updates `out/<week>/script.json`, and PUTs `script` and `status: 'approved'` to the Worker Admin API.
+ * Approved locks the script for production; `/weekly/<week>` stays private until `upload` sets `published`.
  */
 export async function runApproveCommand(
   ctx: CommandContext,
@@ -129,7 +129,7 @@ export async function runApproveCommand(
   );
 
   stdout(
-    `Approved script (${wordCount} words, ${script.segments.length} segment(s)) for ${ctx.week}. Edition is now "${edition.status}" at /weekly/${ctx.week}.`
+    `Approved script (${wordCount} words, ${script.segments.length} segment(s)) for ${ctx.week}. Edition is now "${edition.status}" (web page stays private until upload publishes it).`
   );
 
   return { script, wordCount, edition };

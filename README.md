@@ -75,8 +75,8 @@ make deploy
 ## Routes & Endpoints
 - `GET /` — Server-side rendered news feed with filters (`?sort=hot|latest|digest`, `?source=hackernews|lobsters|reddit|stackernews|newsletter`).
 - `GET /article/:id` — SSR single-article permalink page with social card preview meta tags. A secondary member of a duplicate cluster 302-redirects to the cluster's primary.
-- `GET /weekly` — Turkish SSR archive of approved and published weekly editions (`lang="tr"`).
-- `GET /weekly/:week` — Turkish SSR weekly edition page (`YYYY-Www`) with curated Turkish summaries and responsive YouTube video embed.
+- `GET /weekly` — Turkish SSR archive of **published** weekly editions (`lang="tr"`). `approved` editions stay private until upload.
+- `GET /weekly/:week` — Turkish SSR weekly edition page (`YYYY-Www`) for published editions only, with curated Turkish summaries and responsive YouTube video embed.
 - `GET /rss.xml` — Real-time RSS 2.0 feed of curated articles.
 - `GET /api/articles` — JSON API for articles.
 - `POST /api/articles/:id/like` — Like an article (anonymous or signed Nostr event).
@@ -136,14 +136,16 @@ All `video-*` and `shorts-*` targets default to the **previous ISO week in UTC**
 
 - `make video-init` — Install `video/` dependencies and initialize `video/.env` from `video/.env.example`.
 - `make video-auth` — Run the one-time loopback YouTube OAuth2 PKCE flow and print `YOUTUBE_REFRESH_TOKEN`.
-- `make video-draft [WEEK=YYYY-Www]` — Run the draft stage (`select` → `translate` → `capture` → `script`), writing `video/out/<week>/selection.json`, `translation.json`, `pages/<n>.png` + `pages/<n>.json`, `script.json`, and editable `script.md`, and saving the edition on the Worker as `status: "draft"`.
+- `make video-prepare [WEEK=YYYY-Www] [ACCEPT=1]` — Manual prepare (`select` → **selection review TUI** → `translate` → `capture` → `script`). Opens an interactive screen to edit `out/<week>/selection.json` before translation; pass `ACCEPT=1` to keep the automatic ranking without the TUI (`review --accept`).
+- `make video-draft [WEEK=YYYY-Www]` — Full-auto draft shortcut (`select` → `translate` → `capture` → `script`) without the selection review TUI, writing `video/out/<week>/selection.json`, `translation.json`, `pages/<n>.png` + `pages/<n>.json`, `script.json`, and editable `script.md`, and saving the edition on the Worker as `status: "draft"`.
 - `make video-capture [WEEK=YYYY-Www]` — Standalone capture stage: uses headless Chrome (`puppeteer-core` with Remotion's `chrome-headless-shell`) to capture full-page screenshots (`pages/<n>.png`) and bounding-box element maps (`pages/<n>.json`, e.g. `h1`, `h2-1`, `p1`, `code1`, `quote1`, `img1`) for each story in `translation.json`, cached by URL SHA-256 hash. It also stores the page's `og:image` / `twitter:image` URL as `og_image_url`. A failed or blocked capture logs a warning and falls back to the story OG image, then the branded card, without failing the run.
-- `make video-approve [WEEK=YYYY-Www]` — Parse and validate `video/out/<week>/script.md` (checking required sections, visual cues, and the 280–700 word narration budget), update `script.json`, and promote the Worker edition to `status: "approved"` (making `/weekly/<week>` live).
-- `make video-produce [WEEK=YYYY-Www]` — Run the production stage (`voice` → `capture` → `render` → `upload`):
+- `make video-approve [WEEK=YYYY-Www]` — Parse and validate `video/out/<week>/script.md` (checking required sections, visual cues, and the 280–700 word narration budget), update `script.json`, and promote the Worker edition to `status: "approved"` (script locked for production; `/weekly/<week>` stays private until upload).
+- `make video-produce [WEEK=YYYY-Www]` — Approve the edited script, then run local production (`approve` → `voice` → `capture` → `render`) without uploading. The web page stays private:
+  - `approve`: Validates `script.md` and locks the Worker edition as `approved`.
   - `voice`: Synthesizes per-segment Turkish audio (`audio/<n>.mp3`) and word/caption timings (`audio/<n>.json`), caching segments by SHA-256 `narration_hash`.
   - `capture`: Captures any story page that is missing or stale (cached ones are skipped).
   - `render`: Runs `capture` itself if any story page is still missing, then resolves each story's visual mode along the fallback ladder (`page` walkthrough → OG `image` with keyword callouts → branded `card`). The OG image is the translation's `image_url`, or else the captured `og_image_url` (checked against the SSRF guard). It prints `Story visuals for <week>: page N, og M, card K` and **stops before rendering if every story would be a branded card**; pass `--allow-cards` to `cli.ts render` to override. Then it renders `video.mp4` + `thumbnail.png` via Remotion.
-  - `upload`: Streams `video.mp4` (resumable upload) and `thumbnail.png` to YouTube with Turkish chapters (`00:00` first) and source links, saves the video ID to `out/<week>/upload.json` and the edition, sets the thumbnail (a failure, e.g. 403 on unverified channels, only warns), and marks the edition `status: "published"` last. Re-runs never upload the video twice: they only finish the missing steps.
+- `make video-upload [WEEK=YYYY-Www]` — Upload only: streams `video.mp4` (resumable) and `thumbnail.png` to YouTube with Turkish chapters (`00:00` first) and source links, saves the video ID to `out/<week>/upload.json` and the edition, sets the thumbnail (a failure, e.g. 403 on unverified channels, only warns), and marks the edition `status: "published"` last (this is when `/weekly/<week>` goes live). Re-runs never upload the video twice: they only finish the missing steps.
 - `make shorts-draft [WEEK=YYYY-Www]` — Draft editable vertical companion `video/out/<week>/shorts/shorts.md` from an approved weekly edition.
 - `make shorts-produce [WEEK=YYYY-Www] [MOCK=1]` — Synthesize, capture, render (`1.mp4`..`4.mp4` + covers), and write posting notes (`posting.md`) for weekly vertical shorts.
 - `make weekly-check` — Validate `scripts/weekly.sh`, `scripts/weekly-cron.sh`, and run weekly Make/cron regression tests.
@@ -176,23 +178,25 @@ Each `## Story N: <url>` section in `video/out/<week>/script.md` can include opt
 - **Validation**: During `script` and `approve`, cues whose anchor phrase does not appear in `narration_tr` or whose element ID is missing from `pages/<n>.json` are dropped with a warning rather than failing the build.
 
 ### Weekly Routine & Editorial Approval Gate
-Production steps (`voice`, `render`, `upload`) enforce a strict **approval gate**: they check the Worker edition status first and refuse to run while the edition is still in `draft`.
+Production steps (`voice`, `render`, `upload`) enforce a strict **approval gate**: they check the Worker edition status first and refuse to run while the edition is still in `draft`. The usual manual flow is **prepare → edit script → produce → upload**.
 
-1. **Generate the weekly draft** (defaults to last week):
+1. **Prepare the weekly draft** (defaults to last week; opens the selection review TUI after `select`):
    ```bash
-   make video-draft
+   make video-prepare
    ```
+   On the selection screen, pick and reorder stories before translation continues (`up`/`down` or `j`/`k` move, `tab` switch list, `space` toggle, `u`/`d` reorder, `/` search, `enter` confirm, `esc`/`q` cancel). Pass `ACCEPT=1` to skip the TUI and keep the automatic ranking. For a non-interactive draft without review, use `make video-draft` instead.
 2. **Review and edit the Turkish narration script**:
    Open `video/out/<week>/script.md` in your editor and adjust the `## Intro`, story `### <headline_tr>`, `> <kind> @"<anchor>" -> <target>` visual cues, and narration text under `## Story N: <url>`, or `## Outro` sections as needed (keeping total narration within 280–700 words).
-3. **Approve the script and publish the Turkish web edition**:
-   ```bash
-   make video-approve
-   ```
-   This validates `script.md` and transitions the Worker edition from `draft` to `approved`, publishing `https://news.emre.xyz/weekly/<week>`.
-4. **Synthesize voice, render video, and upload to YouTube**:
+3. **Approve the script and produce the local video** (does not upload; page stays private):
    ```bash
    make video-produce
    ```
+   This validates `script.md`, locks the edition as `approved`, then runs voice → capture → render.
+4. **Upload to YouTube and publish the web edition**:
+   ```bash
+   make video-upload
+   ```
+   This uploads `video.mp4` + `thumbnail.png`, then sets `published` so `https://news.emre.xyz/weekly/<week>` goes live.
 5. **Publish on YouTube** (if uploaded with `YOUTUBE_PRIVACY=private`):
    Review the uploaded video, chapters, and custom thumbnail in YouTube Studio and switch visibility to Public.
 

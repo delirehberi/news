@@ -83,7 +83,7 @@ if [[ "$action" == prepare ]]; then
     printf 'Script already exists for %s; refusing to overwrite it. Use the individual video targets for this edition.\n' "$week" >&2
     exit 1
   fi
-  make --no-print-directory -C "$project_root" video-draft WEEK="$week"
+  make --no-print-directory -C "$project_root" video-prepare WEEK="$week"
   printf '%s\n' "$week" > "$pending_file"
   printf 'Ready for review: %s/%s/script.md\nRun make approve from %s after reviewing.\n' "$out_root" "$week" "$project_root"
   notify_review "Weekly news ready: $week" \
@@ -92,5 +92,5 @@ else
   make --no-print-directory -C "$project_root" video-approve WEEK="$week"
   make --no-print-directory -C "$project_root" video-produce WEEK="$week"
   rm -- "$pending_file"
-  notify_review "Weekly news produced: $week" 'Video production and upload completed. Review visibility in YouTube Studio.'
+  notify_review "Weekly news produced: $week" 'Video production completed. Run make video-upload to publish YouTube and the web edition.'
 fi

@@ -8,6 +8,7 @@ import { runCaptureCommand } from './commands/capture.ts';
 import { runRenderCommand } from './commands/render.ts';
 import { runScriptCommand } from './commands/script.ts';
 import { runSelectCommand } from './commands/select.ts';
+import { runReviewCommand } from './commands/review.ts';
 import { runTranslateCommand } from './commands/translate.ts';
 import { runUploadCommand } from './commands/upload.ts';
 import { runVoiceCommand } from './commands/voice.ts';
@@ -16,11 +17,15 @@ import { runShortsCaptureCommand } from './commands/shorts-capture.ts';
 import { runShortsVoiceCommand } from './commands/shorts-voice.ts';
 import { runShortsRenderCommand } from './commands/shorts-render.ts';
 import { runShortsPostingCommand } from './commands/shorts-posting.ts';
+import { formatHelpText } from './cliHelp.ts';
 import { isValidIsoWeek, previousIsoWeek } from './lib/paths.ts';
 import type { WorkerClient } from './lib/workerClient.ts';
 
+export { formatHelpText } from './cliHelp.ts';
+
 export const CLI_COMMANDS = [
   'select',
+  'review',
   'translate',
   'capture',
   'script',
@@ -38,6 +43,7 @@ export interface ParsedCliArgs {
   help: boolean;
   mock?: boolean;
   allowCards?: boolean;
+  accept?: boolean;
   command?: CliCommand;
   week: string;
 }
@@ -49,40 +55,14 @@ export interface CommandContext {
   mock?: boolean;
   /** Lets `render` proceed even when every story would be a plain branded card. */
   allowCards?: boolean;
+  /** Lets `review` keep the automatic selection without opening the interactive TUI. */
+  accept?: boolean;
 }
 
 export type CommandHandler = (ctx: CommandContext) => Promise<void>;
 
 export function isCliCommand(value: string): value is CliCommand {
   return (CLI_COMMANDS as readonly string[]).includes(value);
-}
-
-export function formatHelpText(): string {
-  return [
-    'Usage: cli.ts <command> [--week YYYY-Www] [--help]',
-    '',
-    'Commands:',
-    '  select      Fetch and rank weekly candidates into out/<week>/selection.json',
-    '  translate   Translate selected stories into Turkish and save draft edition',
-    '  capture     Capture full-page screenshots and element maps into out/<week>/pages/',
-    '  script      Generate Turkish narration script (script.json + editable script.md)',
-    '  approve     Validate edited script.md and mark weekly edition as approved',
-    '  voice       Synthesize ElevenLabs Turkish audio and word alignments per segment',
-    '  render      Bundle Remotion composition and render video.mp4 + thumbnail.png',
-    '  upload      Upload rendered video and thumbnail to YouTube and publish edition',
-    '  auth        Run one-time loopback YouTube PKCE OAuth flow',
-    '  shorts-script   Draft editable shorts.md from an approved weekly edition',
-    '  shorts-capture  Capture selected article pages at mobile width and 3x scale',
-    '  shorts-voice    Synthesize each short with fixed CTA (requires upload.json)',
-    '  shorts-render   Render vertical MP4s and covers (use --mock for mock voice)',
-    '  shorts-posting  Write manual posting notes with the full-video link',
-    '',
-    'Options:',
-    '  --week <YYYY-Www>  Target ISO week (defaults to previous ISO week in UTC)',
-    '  --mock             Use deterministic mock synthesis in voice command',
-    '  --allow-cards      Let render proceed when no story has a screenshot or image',
-    '  -h, --help         Show this help message',
-  ].join('\n');
 }
 
 /**
@@ -96,6 +76,7 @@ export function parseCliArgs(
   let help = false;
   let mock = false;
   let allowCards = false;
+  let accept = false;
   let command: CliCommand | undefined;
   let week: string | undefined;
 
@@ -113,6 +94,11 @@ export function parseCliArgs(
 
     if (arg === '--allow-cards') {
       allowCards = true;
+      continue;
+    }
+
+    if (arg === '--accept') {
+      accept = true;
       continue;
     }
 
@@ -150,6 +136,10 @@ export function parseCliArgs(
     );
   }
 
+  if (accept && command !== 'review') {
+    throw new Error('--accept is only valid with the review command.');
+  }
+
   const resolvedWeek = week ?? previousIsoWeek(now);
   if (!isValidIsoWeek(resolvedWeek)) {
     throw new Error(
@@ -161,6 +151,7 @@ export function parseCliArgs(
     help,
     ...(mock ? { mock: true } : {}),
     ...(allowCards ? { allowCards: true } : {}),
+    ...(accept ? { accept: true } : {}),
     command,
     week: resolvedWeek,
   };
@@ -183,6 +174,21 @@ export const defaultCommandHandlers: Record<CliCommand, CommandHandler> = {
   'shorts-posting': async (ctx) => { await runShortsPostingCommand(ctx); },
   select: async (ctx) => {
     await runSelectCommand(ctx);
+  },
+  review: async (ctx) => {
+    // Loaded lazily so Ink and React are only imported when review actually runs.
+    const { runSelectionReviewTui } = await import('./tui/SelectionReviewApp.ts');
+    const saved = await runReviewCommand(
+      ctx,
+      { accept: ctx.accept === true },
+      {
+        runTui: runSelectionReviewTui,
+        isInteractive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+      }
+    );
+    if (saved === null) {
+      throw new Error('Review cancelled; draft will not continue.');
+    }
   },
   translate: async (ctx) => {
     await runTranslateCommand(ctx);
@@ -255,6 +261,7 @@ export async function runCli(options: RunCliOptions): Promise<void> {
     signal: options.signal,
     ...(parsed.mock ? { mock: true } : {}),
     ...(parsed.allowCards ? { allowCards: true } : {}),
+    ...(parsed.accept ? { accept: true } : {}),
   });
 }
 
